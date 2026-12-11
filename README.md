@@ -228,10 +228,8 @@ the trade-offs between the two approaches.
 
 This is an example of an HPA configured to get metrics based on a Prometheus
 query. The query is defined in the annotation
-`metric-config.external.processed-events-per-second.prometheus/query`
-where `processed-events-per-second` is the query name which will be associated
-with the result of the query.
-This allows having multiple prometheus queries associated with a single HPA.
+`metric-config.external.prometheus-query.prometheus/query`
+using the `prometheus-query` external metric name.
 
 ```yaml
 apiVersion: autoscaling/v2
@@ -242,15 +240,15 @@ metadata:
     # This annotation is optional.
     # If specified, then this prometheus server is used,
     # instead of the prometheus server specified as the CLI argument `--prometheus-server`.
-    metric-config.external.processed-events-per-second.prometheus/prometheus-server: http://prometheus.my-namespace.svc
+    metric-config.external.prometheus-query.prometheus/prometheus-server: http://prometheus.my-namespace.svc
     # This annotation is optional.
     # If specified, this will use one of the additional prometheus servers configured via the
     # --additional-prometheus-server <name>=<url>,<name>=<url>,... CLI argument.
-    metric-config.external.processed-events-per-second.prometheus/prometheus-server-alias: external-prometheus
+    metric-config.external.prometheus-query.prometheus/prometheus-server-alias: external-prometheus
     # metric-config.<metricType>.<metricName>.<collectorType>/<configKey>
-    metric-config.external.processed-events-per-second.prometheus/query: |
+    metric-config.external.prometheus-query.prometheus/query: |
       scalar(sum(rate(event-service_events_count{application="event-service",processed="true"}[1m])))
-    metric-config.external.processed-events-per-second.prometheus/interval: "60s" # optional
+    metric-config.external.prometheus-query.prometheus/interval: "60s" # optional
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
@@ -262,7 +260,7 @@ spec:
   - type: External
     external:
       metric:
-        name: processed-events-per-second
+        name: prometheus-query
         selector:
           matchLabels:
             type: prometheus
