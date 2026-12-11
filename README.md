@@ -570,12 +570,6 @@ PolicyDocument:
     - Action: 'sqs:GetQueueAttributes'
       Effect: Allow
       Resource: '*'
-    - Action: 'sqs:ListQueues'
-      Effect: Allow
-      Resource: '*'
-    - Action: 'sqs:ListQueueTags'
-      Effect: Allow
-      Resource: '*'
   Version: 2012-10-17
 ```
 
