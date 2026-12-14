@@ -233,6 +233,10 @@ where `processed-events-per-second` is the query name which will be associated
 with the result of the query.
 This allows having multiple prometheus queries associated with a single HPA.
 
+Note that `selector.matchLabels.type: prometheus` is required when using a custom
+external metric name such as `processed-events-per-second`. If you omit the
+`selector`, only the legacy `prometheus-query` metric name is matched.
+
 ```yaml
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
