@@ -88,11 +88,11 @@ func TestNewPodJSONPathMetricsGetter(t *testing.T) {
 	}, getterWithRawQuery)
 
 	configErrorMixedPathEval := map[string]string{
-		"json-key": "{}",
+		"json-key":  "{}",
 		"json-eval": "avg($.values)",
-		"scheme":   "http",
-		"path":     "/metrics",
-		"port":     "9090",
+		"scheme":    "http",
+		"path":      "/metrics",
+		"port":      "9090",
 	}
 
 	_, err6 := NewPodMetricsJSONPathGetter(configErrorMixedPathEval)
