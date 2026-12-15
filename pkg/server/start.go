@@ -28,6 +28,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	rg "github.com/szuecs/routegroup-client/client/clientset/versioned"
 	"github.com/zalando-incubator/cluster-lifecycle-manager/pkg/credentials-loader/platformiam"
@@ -72,6 +73,7 @@ func NewCommandStartAdapterServer(stopCh <-chan struct{}) *cobra.Command {
 		ExternalRPSMetricName:             "skipper_serve_host_duration_seconds_count",
 		KubeClientQPS:                     0.0, // 0.0 will use the 5.0 default in client-go
 		KubeClientBurst:                   0,   // 0 will use the 10 default in client-go
+		LogLevel:                          "info",
 	}
 
 	cmd := &cobra.Command{
@@ -159,10 +161,20 @@ func NewCommandStartAdapterServer(stopCh <-chan struct{}) *cobra.Command {
 		"maximum queries per second (QPS) to the Kubernetes API server (increase for large clusters), defaults to 5")
 	flags.IntVar(&o.KubeClientBurst, "kube-client-burst", o.KubeClientBurst, ""+
 		"maximum burst for throttle to the Kubernetes API server (increase for large clusters, defaults to 10)")
+	flags.StringVar(&o.LogLevel, "log-level", o.LogLevel, ""+
+		"log level (panic, fatal, error, warn, info, debug, trace)")
 	return cmd
 }
 
 func (o AdapterServerOptions) RunCustomMetricsAdapterServer(stopCh <-chan struct{}) error {
+	if o.LogLevel != "" {
+		level, err := logrus.ParseLevel(o.LogLevel)
+		if err != nil {
+			return fmt.Errorf("invalid log level %q: %w", o.LogLevel, err)
+		}
+		logrus.SetLevel(level)
+	}
+
 	go func() {
 		http.Handle("/metrics", promhttp.Handler())
 		klog.Fatal(http.ListenAndServe(o.MetricsAddress, nil))
@@ -478,6 +490,8 @@ type AdapterServerOptions struct {
 
 	// RemoteKubeConfigFile is the config used to list pods from the master API server
 	RemoteKubeConfigFile string
+	// LogLevel configures the logrus log level
+	LogLevel string
 	// EnableCustomMetricsAPI switches on sample apiserver for Custom Metrics API
 	EnableCustomMetricsAPI bool
 	// EnableExternalMetricsAPI switches on sample apiserver for External Metrics API
