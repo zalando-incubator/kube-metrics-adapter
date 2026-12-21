@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	influxdb "github.com/influxdata/influxdb-client-go/v2"
@@ -100,11 +101,8 @@ func NewInfluxDBCollector(_ context.Context, hpa *autoscalingv2.HorizontalPodAut
 	return collector, nil
 }
 
-// queryResult is for unmarshaling the result from InfluxDB.
-// The FluxQuery should make it so that the resulting table contains the column "metricvalue".
-type queryResult struct {
-	MetricValue float64
-}
+// metricValueColumn is the Flux result column read by InfluxDBCollector.
+const metricValueColumn = "metricvalue"
 
 // getValue returns the first result gathered from an InfluxDB instance.
 func (c *InfluxDBCollector) getValue(ctx context.Context) (resource.Quantity, error) {
@@ -116,8 +114,25 @@ func (c *InfluxDBCollector) getValue(ctx context.Context) (resource.Quantity, er
 	defer res.Close()
 	// Keeping just the first result.
 	if res.Next() {
-		qr := queryResult{}
-		return *resource.NewMilliQuantity(int64(qr.MetricValue*1000), resource.DecimalSI), nil
+		raw := res.Record().ValueByKey(metricValueColumn)
+		if raw == nil {
+			return resource.Quantity{}, fmt.Errorf("missing %q column in query result", metricValueColumn)
+		}
+		var value float64
+		switch v := raw.(type) {
+		case float64:
+			value = v
+		case int64:
+			value = float64(v)
+		case uint64:
+			value = float64(v)
+		default:
+			return resource.Quantity{}, fmt.Errorf("unexpected type %T for %q column", raw, metricValueColumn)
+		}
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return resource.Quantity{}, fmt.Errorf("invalid numeric value %v for %q column", value, metricValueColumn)
+		}
+		return *resource.NewMilliQuantity(int64(math.Round(value*1000)), resource.DecimalSI), nil
 	}
 	if err := res.Err(); err != nil {
 		return resource.Quantity{}, fmt.Errorf("error in query result: %v", err)

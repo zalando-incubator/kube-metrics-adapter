@@ -2,6 +2,8 @@ package collector
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +157,124 @@ func TestInfluxDBCollector_New(t *testing.T) {
 			}
 			if want, got := tc.errorStartsWith, err.Error(); !strings.HasPrefix(got, want) {
 				t.Fatalf("%s should start with %s", got, want)
+			}
+		})
+	}
+}
+
+func TestInfluxDBCollector_GetMetrics(t *testing.T) {
+	hpa := &autoscalingv2.HorizontalPodAutoscaler{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default"},
+	}
+
+	for _, tc := range []struct {
+		name      string
+		csv       string
+		wantMilli int64
+		wantErr   string
+	}{
+		{
+			name: "double value",
+			csv: strings.Join([]string{
+				"#group,false,false,false",
+				"#datatype,string,long,double",
+				"#default,_result,,",
+				",result,table,metricvalue",
+				",,0,42.5",
+			}, "\r\n") + "\r\n",
+			wantMilli: 42500,
+		},
+		{
+			name: "long value",
+			csv: strings.Join([]string{
+				"#group,false,false,false",
+				"#datatype,string,long,long",
+				"#default,_result,,",
+				",result,table,metricvalue",
+				",,0,7",
+			}, "\r\n") + "\r\n",
+			wantMilli: 7000,
+		},
+		{
+			name: "unsignedLong value",
+			csv: strings.Join([]string{
+				"#group,false,false,false",
+				"#datatype,string,long,unsignedLong",
+				"#default,_result,,",
+				",result,table,metricvalue",
+				",,0,9",
+			}, "\r\n") + "\r\n",
+			wantMilli: 9000,
+		},
+		{
+			name: "missing metricvalue column",
+			csv: strings.Join([]string{
+				"#group,false,false,false",
+				"#datatype,string,long,double",
+				"#default,_result,,",
+				",result,table,_value",
+				",,0,42.5",
+			}, "\r\n") + "\r\n",
+			wantErr: `missing "metricvalue" column`,
+		},
+		{
+			name: "non-numeric metricvalue column",
+			csv: strings.Join([]string{
+				"#group,false,false,false",
+				"#datatype,string,long,string",
+				"#default,_result,,",
+				",result,table,metricvalue",
+				",,0,not-a-number",
+			}, "\r\n") + "\r\n",
+			wantErr: `unexpected type string for "metricvalue" column`,
+		},
+		{
+			name:    "empty result",
+			csv:     "\r\n",
+			wantErr: "empty result returned",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+				_, _ = w.Write([]byte(tc.csv))
+			}))
+			defer srv.Close()
+
+			cfg := &MetricConfig{
+				MetricTypeName: MetricTypeName{
+					Type: autoscalingv2.ExternalMetricSourceType,
+					Metric: autoscalingv2.MetricIdentifier{
+						Name:     "flux-query",
+						Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"query-name": "q"}},
+					},
+				},
+				CollectorType: InfluxDBMetricType,
+				Config: map[string]string{
+					"query-name": "q",
+					"q":          `from(bucket: "b") |> range(start: -1m)`,
+				},
+			}
+			c, err := NewInfluxDBCollector(context.Background(), hpa, srv.URL, "tok", "org", cfg, time.Minute)
+			if err != nil {
+				t.Fatalf("unexpected constructor error: %v", err)
+			}
+
+			metrics, err := c.GetMetrics(context.Background())
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected GetMetrics error: %v", err)
+			}
+			if len(metrics) != 1 {
+				t.Fatalf("expected 1 metric, got %d", len(metrics))
+			}
+			if got := metrics[0].External.Value.MilliValue(); got != tc.wantMilli {
+				t.Fatalf("expected %dm, got %dm", tc.wantMilli, got)
 			}
 		})
 	}
