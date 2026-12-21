@@ -121,6 +121,21 @@ affinity: {}
 
 priorityClassName: ""
 
+# -- pod-level securityContext, e.g.
+# runAsNonRoot: true
+# runAsUser: 1000
+# fsGroup: 1000
+# seccompProfile:
+#   type: RuntimeDefault
+podSecurityContext: {}
+
+# -- container-level securityContext for the kube-metrics-adapter container, e.g.
+# allowPrivilegeEscalation: false
+# readOnlyRootFilesystem: true
+# capabilities:
+#   drop: ["ALL"]
+securityContext: {}
+
 podAnnotations: {}
 
 serviceAccountAnnotations: {}
@@ -128,3 +143,35 @@ serviceAccountAnnotations: {}
 volumes: []
 
 volumeMounts: []
+
+networkPolicy:
+  # -- create a NetworkPolicy for the kube-metrics-adapter pods
+  enabled: false
+  # -- peers allowed to reach the metrics API on service.internalPort. kube-apiserver
+  # usually doesn't connect from a pod IP, so the default (empty) allows any source.
+  apiFrom: []
+  metrics:
+    # -- allow ingress to the prometheus metrics endpoint
+    enabled: true
+    # -- must match the port in prometheus.metricsAddress (default :7979)
+    port: 7979
+    # -- peers allowed to scrape metrics; empty allows any source, e.g.
+    # - namespaceSelector:
+    #     matchLabels:
+    #       kubernetes.io/metadata.name: monitoring
+    from: []
+  # -- extra raw ingress rules
+  additionalIngress: []
+  egress:
+    # -- restrict egress too. When enabled, only DNS (if allowDNS) and the rules below
+    # are allowed, so add rules for kube-apiserver, prometheus and any other metric sources.
+    enabled: false
+    allowDNS: true
+    # -- raw egress rules, e.g.
+    # - to:
+    #     - ipBlock:
+    #         cidr: 10.0.0.1/32
+    #   ports:
+    #     - port: 443
+    #       protocol: TCP
+    rules: []
