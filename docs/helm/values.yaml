@@ -121,6 +121,21 @@ affinity: {}
 
 priorityClassName: ""
 
+# -- pod-level securityContext, e.g.
+# runAsNonRoot: true
+# runAsUser: 1000
+# fsGroup: 1000
+# seccompProfile:
+#   type: RuntimeDefault
+podSecurityContext: {}
+
+# -- container-level securityContext for the kube-metrics-adapter container, e.g.
+# allowPrivilegeEscalation: false
+# readOnlyRootFilesystem: true
+# capabilities:
+#   drop: ["ALL"]
+securityContext: {}
+
 podAnnotations: {}
 
 serviceAccountAnnotations: {}
