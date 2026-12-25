@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -360,5 +361,84 @@ func TestEqualHPA(t *testing.T) {
 			require.Equal(t, tc.equal, equalHPA(tc.hpa1, tc.hpa2))
 		})
 
+	}
+}
+
+func testMetricTypeName() collector.MetricTypeName {
+	return collector.MetricTypeName{
+		Type:   autoscaling.ExternalMetricSourceType,
+		Metric: autoscaling.MetricIdentifier{Name: "mock"},
+	}
+}
+
+// stoppingCollector blocks in GetMetrics until the collector context is
+// canceled, then returns the cancellation error like an HTTP collector does.
+type stoppingCollector struct {
+	started chan struct{}
+}
+
+func (c stoppingCollector) GetMetrics(ctx context.Context) ([]collector.CollectedMetric, error) {
+	close(c.started)
+	<-ctx.Done()
+	return nil, fmt.Errorf("Post \"http://thanos-querier:10902/api/v1/query\": %w", ctx.Err())
+}
+
+func (c stoppingCollector) Interval() time.Duration {
+	return time.Second
+}
+
+// A collector that is stopped while collecting must not report the canceled
+// request as a failed collection.
+func TestCollectorRunnerDoesNotReportStoppedCollection(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	sink := make(chan metricCollection, 1)
+	started := make(chan struct{})
+	done := make(chan struct{})
+
+	go func() {
+		collectorRunner(ctx, testMetricTypeName(), stoppingCollector{started: started}, sink)
+		close(done)
+	}()
+
+	<-started
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("collector runner did not stop after its context was canceled")
+	}
+
+	select {
+	case collection := <-sink:
+		t.Fatalf("stopped collector reported a collection: %v", collection.Error)
+	default:
+	}
+}
+
+type erroringCollector struct{}
+
+func (erroringCollector) GetMetrics(_ context.Context) ([]collector.CollectedMetric, error) {
+	return nil, errors.New("connection refused")
+}
+
+func (erroringCollector) Interval() time.Duration {
+	return time.Hour
+}
+
+// A real collection error from a running collector is still reported.
+func TestCollectorRunnerReportsCollectionError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sink := make(chan metricCollection, 1)
+
+	go collectorRunner(ctx, testMetricTypeName(), erroringCollector{}, sink)
+
+	select {
+	case collection := <-sink:
+		require.Error(t, collection.Error)
+		require.Contains(t, collection.Error.Error(), "getting metrics for External/mock failed: connection refused")
+	case <-time.After(5 * time.Second):
+		t.Fatal("collector runner did not report the collection error")
 	}
 }

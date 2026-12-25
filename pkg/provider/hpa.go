@@ -384,6 +384,13 @@ func (t *CollectorScheduler) Add(resourceRef resourceReference, typeName collect
 func collectorRunner(ctx context.Context, typeName collector.MetricTypeName, collector collector.Collector, metricsc chan<- metricCollection) {
 	for {
 		values, err := collector.GetMetrics(ctx)
+		if ctx.Err() != nil {
+			// The collector was stopped or replaced while it was collecting.
+			// The failed request is a result of the canceled context, not a
+			// collection failure, so it is not reported.
+			log.Info("stopping collector runner...")
+			return
+		}
 		if err != nil {
 			err = fmt.Errorf("getting metrics for %s failed: %w", typeName, err)
 		}
