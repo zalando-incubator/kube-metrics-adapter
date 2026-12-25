@@ -179,7 +179,7 @@ func (p *HPAProvider) updateHPAs() error {
 				}
 
 				p.logger.Infof("Adding new metrics collector: %T", c)
-				p.collectorScheduler.Add(resourceRef, config.MetricTypeName, c)
+				p.collectorScheduler.Add(resourceRef, config.MetricTypeName, config.ObjectReference, c)
 			}
 			newHPAs++
 
@@ -341,39 +341,47 @@ type resourceReference struct {
 // removed.
 type CollectorScheduler struct {
 	ctx        context.Context
-	table      map[resourceReference]map[collector.MetricTypeName]context.CancelFunc
+	table      map[resourceReference]map[collectorKey]context.CancelFunc
 	metricSink chan<- metricCollection
 	sync.RWMutex
+}
+
+// collectorKey identifies a collector of an HPA. Object metrics can share a
+// name and describe different objects.
+type collectorKey struct {
+	typeName collector.MetricTypeName
+	object   custom_metrics.ObjectReference
 }
 
 // NewCollectorScheduler initializes a new CollectorScheduler.
 func NewCollectorScheduler(ctx context.Context, metricsc chan<- metricCollection) *CollectorScheduler {
 	return &CollectorScheduler{
 		ctx:        ctx,
-		table:      map[resourceReference]map[collector.MetricTypeName]context.CancelFunc{},
+		table:      map[resourceReference]map[collectorKey]context.CancelFunc{},
 		metricSink: metricsc,
 	}
 }
 
 // Add adds a new collector to the collector scheduler. Once the collector is
 // added it will be started to collect metrics.
-func (t *CollectorScheduler) Add(resourceRef resourceReference, typeName collector.MetricTypeName, metricCollector collector.Collector) {
+func (t *CollectorScheduler) Add(resourceRef resourceReference, typeName collector.MetricTypeName, object custom_metrics.ObjectReference, metricCollector collector.Collector) {
 	t.Lock()
 	defer t.Unlock()
 
 	collectors, ok := t.table[resourceRef]
 	if !ok {
-		collectors = map[collector.MetricTypeName]context.CancelFunc{}
+		collectors = map[collectorKey]context.CancelFunc{}
 		t.table[resourceRef] = collectors
 	}
 
-	if cancelCollector, ok := collectors[typeName]; ok {
+	key := collectorKey{typeName: typeName, object: object}
+	if cancelCollector, ok := collectors[key]; ok {
 		// stop old collector
 		cancelCollector()
 	}
 
 	ctx, cancel := context.WithCancel(t.ctx)
-	collectors[typeName] = cancel
+	collectors[key] = cancel
 
 	// start runner for new collector
 	go collectorRunner(ctx, typeName, metricCollector, t.metricSink)
