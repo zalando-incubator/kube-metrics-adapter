@@ -124,6 +124,63 @@ func TestUpdateHPAs(t *testing.T) {
 	require.Len(t, provider.collectorScheduler.table, 1)
 }
 
+func TestUpdateHPAsSameMetricNameDifferentObjects(t *testing.T) {
+	value := resource.MustParse("10")
+
+	objectMetric := func(ingress string) autoscaling.MetricSpec {
+		return autoscaling.MetricSpec{
+			Type: autoscaling.ObjectMetricSourceType,
+			Object: &autoscaling.ObjectMetricSource{
+				DescribedObject: autoscaling.CrossVersionObjectReference{
+					Kind:       "Ingress",
+					Name:       ingress,
+					APIVersion: "networking.k8s.io/v1",
+				},
+				Metric: autoscaling.MetricIdentifier{
+					Name: "requests-per-second",
+				},
+				Target: autoscaling.MetricTarget{
+					Type:         autoscaling.AverageValueMetricType,
+					AverageValue: &value,
+				},
+			},
+		}
+	}
+
+	hpa := &autoscaling.HorizontalPodAutoscaler{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "hpa1",
+			Namespace: "default",
+		},
+		Spec: autoscaling.HorizontalPodAutoscalerSpec{
+			ScaleTargetRef: autoscaling.CrossVersionObjectReference{
+				Kind:       "Deployment",
+				Name:       "app",
+				APIVersion: "apps/v1",
+			},
+			MaxReplicas: 10,
+			Metrics:     []autoscaling.MetricSpec{objectMetric("public"), objectMetric("internal")},
+		},
+	}
+
+	fakeClient := fake.NewSimpleClientset()
+	_, err := fakeClient.AutoscalingV2().HorizontalPodAutoscalers("default").Create(context.TODO(), hpa, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	collectorFactory := collector.NewCollectorFactory()
+	err = collectorFactory.RegisterObjectCollector("Ingress", "", mockCollectorPlugin{})
+	require.NoError(t, err)
+
+	provider := NewHPAProvider(fakeClient, 1*time.Second, 1*time.Second, collectorFactory, false, 1*time.Second, 1*time.Second)
+	provider.collectorScheduler = NewCollectorScheduler(context.Background(), provider.metricSink)
+
+	err = provider.updateHPAs()
+	require.NoError(t, err)
+
+	// one running collector per object
+	require.Len(t, provider.collectorScheduler.table[resourceReference{Name: "hpa1", Namespace: "default"}], 2)
+}
+
 func TestUpdateHPAsDisregardingIncompatibleHPA(t *testing.T) {
 	// Test HPAProvider with disregardIncompatibleHPAs = true
 
