@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- cluster_scaling_schedules_crd.yaml
+- scaling_schedules_crd.yaml
+- rbac.yaml
+- service.yaml
+- custom-metrics-apiservice.yaml
+- external-metrics-apiservice.yaml
+- deployment.yaml

@@ -208,10 +208,11 @@ const (
 
 // durationToSampling converts a time.Duration to the sampling format expected
 // by karios db. E.g. the duration `1 * time.Hour` would be converted to:
-// sampling{
-//   Unit: "minutes",
-//   Value: 1,
-// }
+//
+//	sampling{
+//	  Unit: "minutes",
+//	  Value: 1,
+//	}
 func durationToSampling(d time.Duration) sampling {
 	for _, u := range []struct {
 		Unit        string
